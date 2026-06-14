@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Botley Tatile Gidiyor - Kodlama Oyunu</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel (Tarayıcıda JSX derlemek için) -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Özel Stiller -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+        .pixel-font {
+          font-family: 'Press Start 2P', monospace;
+        }
+        .pixel-borders {
+          box-shadow: 
+            0px -4px 0px 0px #000, 
+            0px 4px 0px 0px #000, 
+            -4px 0px 0px 0px #000, 
+            4px 0px 0px 0px #000;
+        }
+        .pixel-btn-inset {
+          box-shadow: inset -4px -4px 0px 0px rgba(0,0,0,0.3);
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-white font-mono selection:bg-yellow-500 selection:text-black">
+    
+    <!-- React'in yükleneceği ana div -->
+    <div id="root"></div>
+
+    <!-- Uygulama Kodları (JSX) -->
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // Tarayıcı tabanlı ses sentezleyici (Web Audio API)
+        const playRetroSound = (type) => {
+          try {
+            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            
+            const now = ctx.currentTime;
+            
+            if (type === 'click') {
+              osc.type = 'square';
+              osc.frequency.setValueAtTime(600, now);
+              osc.frequency.exponentialRampToValueAtTime(150, now + 0.08);
+              gain.gain.setValueAtTime(0.1, now);
+              osc.start();
+              osc.stop(now + 0.08);
+            } else if (type === 'step') {
+              osc.type = 'triangle';
+              osc.frequency.setValueAtTime(250, now);
+              osc.frequency.linearRampToValueAtTime(350, now + 0.15);
+              gain.gain.setValueAtTime(0.15, now);
+              osc.start();
+              osc.stop(now + 0.15);
+            } else if (type === 'turn') {
+              osc.type = 'sawtooth';
+              osc.frequency.setValueAtTime(450, now);
+              osc.frequency.linearRampToValueAtTime(300, now + 0.2);
+              gain.gain.setValueAtTime(0.08, now);
+              osc.start();
+              osc.stop(now + 0.2);
+            } else if (type === 'success') {
+              const notes = [523.25, 659.25, 783.99, 1046.50, 1318.51];
+              notes.forEach((freq, idx) => {
+                const noteOsc = ctx.createOscillator();
+                const noteGain = ctx.createGain();
+                noteOsc.connect(noteGain);
+                noteGain.connect(ctx.destination);
+                noteOsc.type = 'square';
+                noteOsc.frequency.setValueAtTime(freq, now + idx * 0.1);
+                noteGain.gain.setValueAtTime(0.12, now + idx * 0.1);
+                noteOsc.start(now + idx * 0.1);
+                noteOsc.stop(now + idx * 0.1 + 0.15);
+              });
+            } else if (type === 'fail') {
+              osc.type = 'sawtooth';
+              osc.frequency.setValueAtTime(180, now);
+              osc.frequency.linearRampToValueAtTime(70, now + 0.5);
+              gain.gain.setValueAtTime(0.2, now);
+              osc.start();
+              osc.stop(now + 0.5);
+            }
+          } catch (e) {
+            console.warn("Web Audio API desteklenmiyor veya etkinleştirilmedi.", e);
+          }
+        };
+
+        const LEVELS = [
+          { id: 1, title: "1. Parka Yolculuk", difficulty: "Kolay", desc: "Botley tatilin ilk gününde yeşil parka gitmek istiyor. Düz ilerlemesini sağla!", start: { x: 2, y: 4, dir: 0 }, target: { x: 2, y: 2, icon: "🌳", name: "Park" }, obstacles: [], theme: { bg: "from-green-500 to-emerald-700", gridBg: "bg-emerald-900/40" }, maxSteps: 6 },
+          { id: 2, title: "2. Serin deniz", difficulty: "Kolay", desc: "Botley sıcaktan çok bunaldı. Sağa dönüp plaja doğru ilerle!", start: { x: 1, y: 4, dir: 0 }, target: { x: 3, y: 4, icon: "🏖️", name: "Deniz" }, obstacles: [], theme: { bg: "from-sky-500 to-blue-700", gridBg: "bg-sky-900/40" }, maxSteps: 6 },
+          { id: 3, title: "3. Dondurma Zamanı", difficulty: "Kolay", desc: "Tatilin vazgeçilmezi dondurma! Önce düz git, sonra sola dönüp dondurmacıya ulaş.", start: { x: 2, y: 4, dir: 0 }, target: { x: 1, y: 3, icon: "🍦", name: "Dondurmacı" }, obstacles: [], theme: { bg: "from-pink-500 to-rose-700", gridBg: "bg-rose-900/40" }, maxSteps: 6 },
+          { id: 4, title: "4. Havuz Keyfi", difficulty: "Kolay", desc: "Botley havuzda yüzmek istiyor. Doğru komutlarla havuzu bul!", start: { x: 1, y: 4, dir: 0 }, target: { x: 2, y: 3, icon: "🏊", name: "Yüzme Havuzu" }, obstacles: [], theme: { bg: "from-cyan-500 to-blue-600", gridBg: "bg-cyan-900/40" }, maxSteps: 8 },
+          { id: 5, title: "5. Doğada Kamp", difficulty: "Kolay", desc: "Botley sağa bakıyor ama kamp alanı yukarıda! Sola dönüp kamp çadırına ilerle.", start: { x: 2, y: 4, dir: 1 }, target: { x: 2, y: 1, icon: "⛺", name: "Kamp Alanı" }, obstacles: [], theme: { bg: "from-amber-600 to-amber-900", gridBg: "bg-amber-950/40" }, maxSteps: 8 },
+          { id: 6, title: "6. Havalimanına Giriş", difficulty: "Kolay", desc: "Uçağa yetişmek için havalimanı terminaline gitmeliyiz. Dikkat et, uçağı kaçırma!", start: { x: 3, y: 3, dir: 3 }, target: { x: 1, y: 2, icon: "✈️", name: "Havalimanı" }, obstacles: [], theme: { bg: "from-violet-500 to-indigo-700", gridBg: "bg-indigo-900/40" }, maxSteps: 8 },
+          { id: 7, title: "7. Otele Yerleşme", difficulty: "Orta", desc: "Yol üstünde dev kayalar var! Kayalara çarpmadan otel binasına ulaş.", start: { x: 1, y: 4, dir: 0 }, target: { x: 4, y: 1, icon: "🏨", name: "Otel" }, obstacles: [{ x: 2, y: 2 }, { x: 3, y: 2 }], theme: { bg: "from-teal-500 to-emerald-800", gridBg: "bg-teal-900/40" }, maxSteps: 12 },
+          { id: 8, title: "8. Heyecanlı Lunapark", difficulty: "Orta", desc: "Dönme dolaba binme zamanı! Bariyerlerin etrafından dolaş.", start: { x: 2, y: 4, dir: 0 }, target: { x: 4, y: 2, icon: "🎡", name: "Lunapark" }, obstacles: [{ x: 3, y: 3 }], theme: { bg: "from-purple-600 to-fuchsia-800", gridBg: "bg-purple-950/40" }, maxSteps: 12 },
+          { id: 9, title: "9. Yat Gezisi", difficulty: "Orta", desc: "Deniz su birikintileri yolu kapatmış. Güvenli rotadan limana ulaş.", start: { x: 2, y: 4, dir: 0 }, target: { x: 0, y: 2, icon: "⛵", name: "Yat Limanı" }, obstacles: [{ x: 1, y: 3 }], theme: { bg: "from-indigo-600 to-blue-900", gridBg: "bg-blue-950/40" }, maxSteps: 12 },
+          { id: 10, title: "10. Dinozor Parkı", difficulty: "Orta", desc: "Botley dinozorları görmek istiyor. Engellerin etrafından dolaşarak hedefe git.", start: { x: 2, y: 4, dir: 0 }, target: { x: 2, y: 1, icon: "🦕", name: "Dino Parkı" }, obstacles: [{ x: 2, y: 2 }], theme: { bg: "from-lime-600 to-emerald-900", gridBg: "bg-lime-950/40" }, maxSteps: 12 },
+          { id: 11, title: "11. Tropikal Meyveler", difficulty: "Orta", desc: "Ananas bahçesine gitmek için ortadaki engeli aşman gerek.", start: { x: 1, y: 3, dir: 1 }, target: { x: 4, y: 3, icon: "🍍", name: "Tropikal Manav" }, obstacles: [{ x: 3, y: 3 }], theme: { bg: "from-yellow-600 to-amber-800", gridBg: "bg-amber-950/40" }, maxSteps: 12 },
+          { id: 12, title: "12. Tarihi Kale", difficulty: "Orta", desc: "Eski kaleyi keşfet! Çok fazla kaya var, yönünü iyi belirle.", start: { x: 4, y: 4, dir: 0 }, target: { x: 1, y: 1, icon: "🏰", name: "Tarihi Kale" }, obstacles: [{ x: 2, y: 3 }], theme: { bg: "from-stone-600 to-neutral-800", gridBg: "bg-stone-900/40" }, maxSteps: 12 },
+          { id: 13, title: "13. Macera Dağı", difficulty: "Orta", desc: "Teleferik istasyonuna giden yolda heyelan olmuş. Güvenli bölgeden geç.", start: { x: 2, y: 2, dir: 2 }, target: { x: 0, y: 4, icon: "🌋", name: "Macera Dağı" }, obstacles: [{ x: 1, y: 3 }], theme: { bg: "from-orange-600 to-red-800", gridBg: "bg-orange-950/40" }, maxSteps: 12 },
+          { id: 14, title: "14. Büyük Yolcu Gemisi", difficulty: "Zor", desc: "Zorlu sular ve kayalıklar! Botley'i devasa gemiye yönlendir.", start: { x: 1, y: 4, dir: 1 }, target: { x: 4, y: 4, icon: "🚢", name: "Yolcu Gemisi" }, obstacles: [{ x: 3, y: 4 }], theme: { bg: "from-sky-700 to-indigo-900", gridBg: "bg-sky-950/40" }, maxSteps: 14 },
+          { id: 15, title: "15. Kar Teleferiği", difficulty: "Zor", desc: "Karlı dağlar ve buz kütleleri arasından süzülerek zirveye çık.", start: { x: 2, y: 4, dir: 0 }, target: { x: 4, y: 1, icon: "🚞", name: "Teleferik" }, obstacles: [{ x: 3, y: 3 }, { x: 3, y: 2 }], theme: { bg: "from-cyan-600 to-slate-800", gridBg: "bg-cyan-950/40" }, maxSteps: 14 },
+          { id: 16, title: "16. Gizemli Hazine Adası", difficulty: "Zor", desc: "Hazine adasına ulaşmak için tek bir patika var. Dikkatli adım at!", start: { x: 2, y: 4, dir: 0 }, target: { x: 3, y: 2, icon: "🗺️", name: "Hazine Adası" }, obstacles: [{ x: 2, y: 3 }, { x: 4, y: 3 }], theme: { bg: "from-yellow-700 to-amber-950", gridBg: "bg-yellow-950/40" }, maxSteps: 14 },
+          { id: 17, title: "17. Tarihi Müze", difficulty: "Zor", desc: "Müzedeki lahitleri koruyan güvenlik bariyerlerinden sıyrıl.", start: { x: 1, y: 1, dir: 1 }, target: { x: 4, y: 4, icon: "🏛️", name: "Müze" }, obstacles: [{ x: 2, y: 2 }, { x: 3, y: 3 }], theme: { bg: "from-zinc-700 to-stone-900", gridBg: "bg-zinc-950/40" }, maxSteps: 14 },
+          { id: 18, title: "18. Uzay Gözlemevi", difficulty: "Zor", desc: "Yıldızları izlemek için teleskoba git. Engeller direkt gidişi engelliyor.", start: { x: 3, y: 4, dir: 0 }, target: { x: 3, y: 1, icon: "🚀", name: "Gözlemevi" }, obstacles: [{ x: 3, y: 2 }], theme: { bg: "from-violet-950 to-fuchsia-950", gridBg: "bg-violet-900/30" }, maxSteps: 14 },
+          { id: 19, title: "19. Büyük Sirk Çadırı", difficulty: "Zor", desc: "Sirk alanına girmek için labirenti çözmelisin. Adımları planla.", start: { x: 1, y: 4, dir: 0 }, target: { x: 4, y: 2, icon: "🎪", name: "Sirk" }, obstacles: [{ x: 2, y: 3 }, { x: 3, y: 3 }], theme: { bg: "from-rose-800 to-red-950", gridBg: "bg-rose-950/40" }, maxSteps: 14 },
+          { id: 20, title: "20. Büyük Gözlemevi", difficulty: "Zor", desc: "Son seviye! Yıldızların altındaki dev teleskoba giden karmaşık yolu çöz!", start: { x: 1, y: 4, dir: 0 }, target: { x: 4, y: 1, icon: "🌌", name: "Samanyolu" }, obstacles: [{ x: 2, y: 2 }, { x: 3, y: 2 }], theme: { bg: "from-indigo-950 to-slate-950", gridBg: "bg-indigo-950/50" }, maxSteps: 14 }
+        ];
+
+        function App() {
+          const [currentLevelIdx, setCurrentLevelIdx] = useState(0);
+          const currentLevel = LEVELS[currentLevelIdx];
+          
+          const [botley, setBotley] = useState({ x: currentLevel.start.x, y: currentLevel.start.y, dir: currentLevel.start.dir });
+          const [commands, setCommands] = useState([]);
+          const [isPlaying, setIsPlaying] = useState(false);
+          const [activeCommandIdx, setActiveCommandIdx] = useState(-1);
+          
+          const [showWinModal, setShowWinModal] = useState(false);
+          const [showFailModal, setShowFailModal] = useState(false);
+          const [failReason, setFailReason] = useState("");
+          const [showHelpModal, setShowHelpModal] = useState(true);
+
+          useEffect(() => {
+            resetLevel();
+          }, [currentLevelIdx]);
+
+          const resetLevel = () => {
+            setBotley({ x: currentLevel.start.x, y: currentLevel.start.y, dir: currentLevel.start.dir });
+            setCommands([]);
+            setIsPlaying(false);
+            setActiveCommandIdx(-1);
+            setShowWinModal(false);
+            setShowFailModal(false);
+          };
+
+          const addCommand = (cmdType) => {
+            if (isPlaying) return;
+            playRetroSound('click');
+            if (commands.length >= currentLevel.maxSteps) return;
+            setCommands([...commands, cmdType]);
+          };
+
+          const undoCommand = () => {
+            if (isPlaying) return;
+            playRetroSound('click');
+            setCommands(commands.slice(0, -1));
+          };
+
+          const clearCommands = () => {
+            if (isPlaying) return;
+            playRetroSound('click');
+            setCommands([]);
+          };
+
+          const getDirOffset = (dir) => {
+            switch (dir) {
+              case 0: return { dx: 0, dy: -1 };
+              case 1: return { dx: 1, dy: 0 };
+              case 2: return { dx: 0, dy: 1 };
+              case 3: return { dx: -1, dy: 0 };
+              default: return { dx: 0, dy: 0 };
+            }
+          };
+
+          const runProgram = async () => {
+            if (isPlaying || commands.length === 0) return;
+            setIsPlaying(true);
+            setActiveCommandIdx(0);
+            
+            let currentX = currentLevel.start.x;
+            let currentY = currentLevel.start.y;
+            let currentDir = currentLevel.start.dir;
+
+            setBotley({ x: currentX, y: currentY, dir: currentDir });
+
+            for (let i = 0; i < commands.length; i++) {
+              setActiveCommandIdx(i);
+              const cmd = commands[i];
+
+              await new Promise(resolve => setTimeout(resolve, 600));
+
+              if (cmd === 'FORWARD') {
+                const { dx, dy } = getDirOffset(currentDir);
+                currentX += dx;
+                currentY += dy;
+                playRetroSound('step');
+              } else if (cmd === 'BACKWARD') {
+                const { dx, dy } = getDirOffset(currentDir);
+                currentX -= dx;
+                currentY -= dy;
+                playRetroSound('step');
+              } else if (cmd === 'LEFT') {
+                currentDir = (currentDir + 3) % 4; 
+                playRetroSound('turn');
+              } else if (cmd === 'RIGHT') {
+                currentDir = (currentDir + 1) % 4;
+                playRetroSound('turn');
+              }
+
+              setBotley({ x: currentX, y: currentY, dir: currentDir });
+
+              if (currentX < 0 || currentX > 5 || currentY < 0 || currentY > 5) {
+                await new Promise(resolve => setTimeout(resolve, 300));
+                playRetroSound('fail');
+                setFailReason("Botley tatil haritasının dışına çıktı! 🏝️");
+                setShowFailModal(true);
+                setIsPlaying(false);
+                return;
+              }
+
+              const hitObstacle = currentLevel.obstacles.some(obs => obs.x === currentX && obs.y === currentY);
+              if (hitObstacle) {
+                await new Promise(resolve => setTimeout(resolve, 300));
+                playRetroSound('fail');
+                setFailReason("Botley yolundaki engele çarptı! 💥 Kayalardan uzak durmalısın.");
+                setShowFailModal(true);
+                setIsPlaying(false);
+                return;
+              }
+
+              if (currentX === currentLevel.target.x && currentY === currentLevel.target.y) {
+                await new Promise(resolve => setTimeout(resolve, 400));
+                playRetroSound('success');
+                setShowWinModal(true);
+                setIsPlaying(false);
+                return;
+              }
+            }
+
+            await new Promise(resolve => setTimeout(resolve, 500));
+            playRetroSound('fail');
+            setFailReason("Kod bitti ama Botley hedefe ulaşamadı. Yeni bir rota planla!");
+            setShowFailModal(true);
+            setIsPlaying(false);
+          };
+
+          const nextLevel = () => {
+            if (currentLevelIdx < LEVELS.length - 1) {
+              setCurrentLevelIdx(currentLevelIdx + 1);
+            } else {
+              setCurrentLevelIdx(0);
+            }
+            setShowWinModal(false);
+          };
+
+          const BotleyIcon = ({ dir }) => {
+            const rotation = dir * 90;
+            return (
+              <div 
+                className="w-full h-full transition-transform duration-300 ease-in-out flex items-center justify-center"
+                style={{ transform: `rotate(${rotation}deg)` }}
+              >
+                <svg viewBox="0 0 100 100" className="w-[85%] h-[85%] drop-shadow-md">
+                  <rect x="5" y="22" width="14" height="56" rx="6" fill="#6b7280" />
+                  <rect x="81" y="22" width="14" height="56" rx="6" fill="#6b7280" />
+                  <rect x="5" y="28" width="14" height="4" fill="#374151" />
+                  <rect x="5" y="48" width="14" height="4" fill="#374151" />
+                  <rect x="5" y="68" width="14" height="4" fill="#374151" />
+                  <rect x="81" y="28" width="14" height="4" fill="#374151" />
+                  <rect x="81" y="48" width="14" height="4" fill="#374151" />
+                  <rect x="81" y="68" width="14" height="4" fill="#374151" />
+                  <rect x="18" y="16" width="64" height="68" rx="16" fill="#0284c7" stroke="#0369a1" strokeWidth="3" />
+                  <rect x="15" y="30" width="5" height="40" rx="2" fill="#84cc16" />
+                  <rect x="80" y="30" width="5" height="40" rx="2" fill="#84cc16" />
+                  <rect x="22" y="24" width="56" height="44" rx="14" fill="#f97316" stroke="#ea580c" strokeWidth="3" />
+                  <circle cx="39" cy="44" r="14" fill="#d1d5db" stroke="#9ca3af" strokeWidth="2.5" />
+                  <circle cx="39" cy="44" r="10" fill="#ffffff" />
+                  <circle cx="39" cy="44" r="5" fill="#111827" />
+                  <circle cx="42" cy="41" r="2" fill="#ffffff" /> 
+                  <circle cx="61" cy="44" r="14" fill="#d1d5db" stroke="#9ca3af" strokeWidth="2.5" />
+                  <circle cx="61" cy="44" r="10" fill="#ffffff" />
+                  <circle cx="61" cy="44" r="5" fill="#111827" />
+                  <circle cx="64" cy="41" r="2" fill="#ffffff" /> 
+                  <circle cx="50" cy="44" r="2" fill="#374151" />
+                  <path d="M 32 68 L 32 84 L 24 84 L 24 78" stroke="#f97316" strokeWidth="5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M 68 68 L 68 84 L 76 84 L 76 78" stroke="#f97316" strokeWidth="5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M 40 20 L 60 20 L 55 16 L 45 16 Z" fill="#84cc16" />
+                </svg>
+              </div>
+            );
+          };
+
+          return (
+            <div className="min-h-screen flex flex-col items-center p-4">
+              <header className="w-full max-w-6xl mb-4 flex flex-col md:flex-row items-center justify-between gap-4 bg-slate-800 p-4 rounded-xl border-4 border-slate-700">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 bg-orange-500 rounded-lg p-1 border-2 border-white flex items-center justify-center">
+                    <span className="text-2xl">🤖</span>
+                  </div>
+                  <div>
+                    <h1 className="text-xl md:text-2xl font-bold tracking-wide text-orange-400 pixel-font">BOTLEY TATİLDE!</h1>
+                    <p className="text-xs text-slate-400">Piksel Piksel Adım Adım Kodlama Serüveni</p>
+                  </div>
+                </div>
+                
+                <div className="flex flex-wrap gap-2 items-center">
+                  <button 
+                    onClick={() => { playRetroSound('click'); setShowHelpModal(true); }}
+                    className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-xs font-bold rounded-lg border-b-4 border-indigo-800 active:border-b-0 transition-all flex items-center gap-1"
+                  >
+                    📖 Nasıl Oynanır?
+                  </button>
+                  
+                  <div className="flex items-center bg-slate-950 px-3 py-1.5 rounded-lg border-2 border-slate-700 text-xs">
+                    <span className="text-slate-400 mr-2">Zorluk:</span>
+                    <span className={`font-bold px-2 py-0.5 rounded ${
+                      currentLevel.difficulty === 'Kolay' ? 'bg-green-500/20 text-green-400' :
+                      currentLevel.difficulty === 'Orta' ? 'bg-yellow-500/20 text-yellow-400' :
+                      'bg-red-500/20 text-red-400'
+                    }`}>
+                      {currentLevel.difficulty}
+                    </span>
+                  </div>
+                </div>
+              </header>
+
+              <main className="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <div className="lg:col-span-7 flex flex-col gap-4">
+                  
+                  <div className="bg-slate-800 p-3 rounded-xl border-4 border-slate-700">
+                    <label className="block text-xs text-slate-400 mb-2 font-bold pixel-font">BÖLÜM SEÇİMİ (1-20):</label>
+                    <div className="flex items-center gap-2">
+                      <select 
+                        value={currentLevelIdx}
+                        onChange={(e) => { playRetroSound('click'); setCurrentLevelIdx(Number(e.target.value)); }}
+                        className="w-full bg-slate-950 border-2 border-slate-700 rounded-lg px-3 py-2 text-sm text-yellow-400 font-bold focus:outline-none focus:border-yellow-500"
+                      >
+                        {LEVELS.map((lvl, index) => (
+                          <option key={lvl.id} value={index}>
+                            {lvl.title} ({lvl.difficulty})
+                          </option>
+                        ))}
+                      </select>
+                      <div className="flex gap-1">
+                        <button 
+                          disabled={currentLevelIdx === 0}
+                          onClick={() => { playRetroSound('click'); setCurrentLevelIdx(currentLevelIdx - 1); }}
+                          className="px-3 py-2 bg-slate-700 hover:bg-slate-600 disabled:opacity-40 rounded-lg text-sm font-bold border-b-2 border-slate-900"
+                        >◀</button>
+                        <button 
+                          disabled={currentLevelIdx === LEVELS.length - 1}
+                          onClick={() => { playRetroSound('click'); setCurrentLevelIdx(currentLevelIdx + 1); }}
+                          className="px-3 py-2 bg-slate-700 hover:bg-slate-600 disabled:opacity-40 rounded-lg text-sm font-bold border-b-2 border-slate-900"
+                        >▶</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-800 p-4 rounded-xl border-4 border-slate-700 relative overflow-hidden">
+                    <div className="absolute right-3 top-3 text-4xl opacity-25 select-none">{currentLevel.target.icon}</div>
+                    <h3 className="text-yellow-400 font-bold text-sm md:text-base mb-1 pixel-font">🎯 HEDEF: {currentLevel.target.name}</h3>
+                    <p className="text-xs md:text-sm text-slate-300 leading-relaxed">{currentLevel.desc}</p>
+                    <div className="mt-2 text-xs text-orange-400 flex items-center gap-1 font-bold">
+                      <span>⚠️ Limit:</span> 
+                      <span className="bg-orange-500/20 px-2 py-0.5 rounded border border-orange-500/40">Maksimum {currentLevel.maxSteps} komut</span>
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-950 p-4 rounded-2xl border-4 border-slate-700 flex flex-col items-center">
+                    <div className={`relative w-full aspect-square max-w-[450px] p-2 rounded-lg bg-gradient-to-br ${currentLevel.theme.bg} border-4 border-slate-800 shadow-2xl overflow-hidden`}>
+                      <div className="absolute inset-0 grid grid-cols-6 grid-rows-6 opacity-10 pointer-events-none">
+                        {Array.from({ length: 36 }).map((_, i) => <div key={i} className="border border-white"></div>)}
+                      </div>
+
+                      <div className="w-full h-full grid grid-cols-6 grid-rows-6 gap-1 relative z-10">
+                        {Array.from({ length: 6 }).map((_, rIndex) => (
+                          Array.from({ length: 6 }).map((_, cIndex) => {
+                            const isTarget = currentLevel.target.x === cIndex && currentLevel.target.y === rIndex;
+                            const isObstacle = currentLevel.obstacles.some(obs => obs.x === cIndex && obs.y === rIndex);
+                            const isStart = currentLevel.start.x === cIndex && currentLevel.start.y === rIndex;
+
+                            return (
+                              <div key={`${rIndex}-${cIndex}`} className={`relative rounded flex items-center justify-center transition-all ${currentLevel.theme.gridBg} hover:bg-white/10`}>
+                                <span className="absolute left-0.5 top-0.5 text-[7px] text-white/40 select-none">
+                                  {String.fromCharCode(65 + cIndex)}{rIndex + 1}
+                                </span>
+                                {isStart && <div className="absolute inset-0 border-2 border-dashed border-white/50 rounded animate-pulse"></div>}
+                                {isTarget && <div className="text-3xl md:text-4xl animate-bounce drop-shadow-md z-10 select-none">{currentLevel.target.icon}</div>}
+                                {isObstacle && <div className="text-2xl md:text-3xl drop-shadow-md z-10 select-none transform hover:scale-110 transition-transform">🪨</div>}
+                              </div>
+                            );
+                          })
+                        ))}
+
+                        <div 
+                          className="absolute transition-all duration-500 ease-in-out"
+                          style={{
+                            width: '16.666%', height: '16.666%', left: `${(botley.x / 6) * 100}%`, top: `${(botley.y / 6) * 100}%`, padding: '3px', zIndex: 20
+                          }}
+                        >
+                          <BotleyIcon dir={botley.dir} />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="w-full max-w-[450px] mt-3 flex justify-between items-center text-xs text-slate-400 bg-slate-900 p-2 rounded border border-slate-800">
+                      <span className="flex items-center gap-1">
+                        <span className="w-2.5 h-2.5 rounded-full bg-orange-500 inline-block"></span>
+                        Botley Konumu: <strong className="text-white">{String.fromCharCode(65 + botley.x)}{botley.y + 1}</strong>
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <span className="w-2.5 h-2.5 rounded-full bg-yellow-500 inline-block"></span>
+                        Yön: <strong className="text-white">
+                          {botley.dir === 0 ? "Yukarı ⬆️" : botley.dir === 1 ? "Sağ ➡️" : botley.dir === 2 ? "Aşağı ⬇️" : "Sol ⬅️"}
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-5 flex flex-col gap-4">
+                  <div className="bg-[#0ea5e9] p-5 rounded-3xl border-8 border-[#0284c7] shadow-2xl relative">
+                    <div className="flex justify-center mb-4">
+                      <div className="w-24 h-6 bg-lime-500 rounded-full border-4 border-lime-600 shadow-md flex items-center justify-center relative overflow-hidden">
+                        <div className={`absolute inset-0 bg-lime-400 ${isPlaying ? 'animate-ping opacity-70' : 'opacity-0'}`}></div>
+                        <span className="text-[8px] font-bold text-lime-950 z-10 pixel-font">TRANSMIT</span>
+                      </div>
+                    </div>
+
+                    <div className="text-center text-sky-950 font-bold text-xs pixel-font mb-4 tracking-wider">
+                      BOTLEY CODING PAD
+                    </div>
+
+                    <div className="flex flex-col items-center gap-2 my-4">
+                      <button onClick={() => addCommand('FORWARD')} disabled={isPlaying} className="w-16 h-16 bg-lime-500 hover:bg-lime-400 disabled:opacity-50 text-white rounded-xl border-4 border-lime-700 active:border-b-0 active:translate-y-1 transition-all flex flex-col items-center justify-center shadow-lg">
+                        <span className="text-2xl">▲</span>
+                        <span className="text-[9px] font-bold">İLERİ</span>
+                      </button>
+
+                      <div className="flex justify-center gap-8 w-full">
+                        <button onClick={() => addCommand('LEFT')} disabled={isPlaying} className="w-16 h-16 bg-yellow-400 hover:bg-yellow-300 disabled:opacity-50 text-yellow-950 rounded-xl border-4 border-yellow-600 active:border-b-0 active:translate-y-1 transition-all flex flex-col items-center justify-center shadow-lg">
+                          <span className="text-2xl">↶</span>
+                          <span className="text-[9px] font-bold">SOLA DÖN</span>
+                        </button>
+                        <button onClick={() => addCommand('RIGHT')} disabled={isPlaying} className="w-16 h-16 bg-blue-500 hover:bg-blue-400 disabled:opacity-50 text-white rounded-xl border-4 border-blue-700 active:border-b-0 active:translate-y-1 transition-all flex flex-col items-center justify-center shadow-lg">
+                          <span className="text-2xl">↷</span>
+                          <span className="text-[9px] font-bold">SAĞA DÖN</span>
+                        </button>
+                      </div>
+
+                      <button onClick={() => addCommand('BACKWARD')} disabled={isPlaying} className="w-16 h-16 bg-red-500 hover:bg-red-400 disabled:opacity-50 text-white rounded-xl border-4 border-red-700 active:border-b-0 active:translate-y-1 transition-all flex flex-col items-center justify-center shadow-lg">
+                        <span className="text-[9px] font-bold">GERİ</span>
+                        <span className="text-2xl">▼</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3 mt-6">
+                      <button onClick={undoCommand} disabled={isPlaying || commands.length === 0} className="py-2.5 bg-slate-700 hover:bg-slate-600 disabled:opacity-40 text-white text-xs font-bold rounded-lg border-b-4 border-slate-900 active:border-b-0 flex items-center justify-center gap-1">
+                        <span>↩</span> GERİ AL
+                      </button>
+                      <button onClick={clearCommands} disabled={isPlaying || commands.length === 0} className="py-2.5 bg-orange-600 hover:bg-orange-500 disabled:opacity-40 text-white text-xs font-bold rounded-lg border-b-4 border-orange-800 active:border-b-0 flex items-center justify-center gap-1">
+                        <span>🗑️</span> TEMİZLE
+                      </button>
+                    </div>
+
+                    <button onClick={runProgram} disabled={isPlaying || commands.length === 0} className="w-full mt-4 py-3 bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-600 disabled:text-slate-400 disabled:opacity-50 text-emerald-950 font-extrabold rounded-xl border-b-4 border-emerald-700 active:border-b-0 active:translate-y-1 transition-all flex items-center justify-center gap-2 pixel-font text-sm">
+                      <span>🚀</span> KODU ÇALIŞTIR!
+                    </button>
+                  </div>
+
+                  <div className="bg-slate-800 p-4 rounded-xl border-4 border-slate-700 flex-1 flex flex-col min-h-[180px]">
+                    <div className="flex justify-between items-center mb-3 border-b-2 border-slate-700 pb-2">
+                      <span className="text-xs font-bold text-slate-300 pixel-font">PROGRAM SIRASI</span>
+                      <span className="text-xs text-yellow-400 font-bold bg-yellow-950/40 px-2 py-0.5 rounded">
+                        {commands.length} / {currentLevel.maxSteps} Adım
+                      </span>
+                    </div>
+
+                    {commands.length === 0 ? (
+                      <div className="flex-1 flex flex-col items-center justify-center text-slate-500 p-4 text-center border-2 border-dashed border-slate-700 rounded-lg">
+                        <span className="text-3xl mb-1">🤖</span>
+                        <p className="text-xs font-bold">Kumandadan yön tuşlarına basarak rotanı programlamaya başla!</p>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-2 content-start">
+                        {commands.map((cmd, idx) => {
+                          let btnBg = ""; let btnLabel = ""; let arrow = "";
+                          if (cmd === 'FORWARD') { btnBg = "bg-lime-500 text-lime-950 border-lime-600"; btnLabel = "İLERİ"; arrow = "⬆️"; } 
+                          else if (cmd === 'BACKWARD') { btnBg = "bg-red-500 text-red-50 border-red-600"; btnLabel = "GERİ"; arrow = "⬇️"; } 
+                          else if (cmd === 'LEFT') { btnBg = "bg-yellow-400 text-yellow-950 border-yellow-500"; btnLabel = "SOL"; arrow = "↶"; } 
+                          else if (cmd === 'RIGHT') { btnBg = "bg-blue-500 text-blue-50 border-blue-600"; btnLabel = "SAĞ"; arrow = "↷"; }
+
+                          const isActive = idx === activeCommandIdx;
+
+                          return (
+                            <div key={idx} className={`px-2.5 py-1.5 rounded-lg border-2 text-xs font-bold flex items-center gap-1 transition-all transform ${btnBg} ${isActive ? 'ring-4 ring-white scale-110 z-10 animate-bounce' : 'opacity-85'}`}>
+                              <span className="bg-black/20 text-[10px] w-4 h-4 rounded-full flex items-center justify-center">{idx + 1}</span>
+                              <span>{arrow}</span>
+                              <span>{btnLabel}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </main>
+
+              <footer className="w-full max-w-6xl mt-6 text-center text-xs text-slate-500 bg-slate-800 p-3 rounded-xl border border-slate-700">
+                <p>© 2026 Botley Tatilde Kodlama Oyunu. Tüm Hakları Saklıdır.</p>
+                <p className="mt-1">Piksel görsel düzeni ve çocuk gelişimine uygun kodlama mantığıyla tasarlanmıştır.</p>
+              </footer>
+
+              {showHelpModal && (
+                <div className="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                  <div className="bg-slate-800 border-4 border-indigo-500 rounded-2xl max-w-lg w-full p-6 text-slate-200 shadow-2xl relative">
+                    <button onClick={() => { playRetroSound('click'); setShowHelpModal(false); }} className="absolute right-4 top-4 bg-slate-700 hover:bg-slate-600 text-white w-8 h-8 rounded-full flex items-center justify-center font-bold">✕</button>
+                    <h2 className="text-lg md:text-xl font-bold text-yellow-400 mb-4 text-center pixel-font">📖 NASIL OYNANIR?</h2>
+                    <div className="space-y-4 text-xs md:text-sm leading-relaxed">
+                      <div className="bg-slate-900 p-3 rounded-lg border border-slate-700">
+                        <span className="text-yellow-400 font-bold block mb-1">🤖 Bağıntılı Sürüş (Göz Takibi):</span>
+                        Botley'nin gözleri hangi yöne bakıyorsa, <span className="text-lime-400 font-bold">İLERİ</span> tuşu ile o hücreye doğru gider. Dönüş tuşları sadece Botley'nin bakış yönünü değiştirir, yerini değiştirmez!
+                      </div>
+                      <div className="bg-slate-900 p-3 rounded-lg border border-slate-700">
+                        <span className="text-yellow-400 font-bold block mb-1">🎮 Kumanda Renkleri:</span>
+                        <ul className="list-disc list-inside space-y-1 text-slate-300">
+                          <li><span className="text-lime-400 font-bold">▲ Yeşil Tuş:</span> Botley'i baktığı yöne doğru 1 kare ilerletir.</li>
+                          <li><span className="text-red-400 font-bold">▼ Kırmızı Tuş:</span> Botley'i baktığı yönün tersine geri götürür.</li>
+                          <li><span className="text-yellow-400 font-bold">↶ Sarı Tuş:</span> Botley'i yerinde sola döndürür.</li>
+                          <li><span className="text-blue-400 font-bold">↷ Mavi Tuş:</span> Botley'i yerinde sağa döndürür.</li>
+                        </ul>
+                      </div>
+                      <div className="bg-slate-900 p-3 rounded-lg border border-slate-700">
+                        <span className="text-yellow-400 font-bold block mb-1">⭐ Kazanma Koşulu:</span>
+                        Yazdığın kod sırasını <span className="text-emerald-400 font-bold">"KODU ÇALIŞTIR"</span> butonu ile Botley'ye gönder. Botley engellere çarpmadan hedefe ulaşırsa seviye tamamlanır!
+                      </div>
+                    </div>
+                    <button onClick={() => { playRetroSound('click'); setShowHelpModal(false); }} className="w-full mt-5 py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl border-b-4 border-indigo-800 active:border-b-0 transition-all pixel-font text-xs">
+                      MACERAYA BAŞLA!
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {showWinModal && (
+                <div className="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                  <div className="bg-slate-800 border-4 border-emerald-500 rounded-2xl max-w-md w-full p-6 text-center text-slate-200 shadow-2xl">
+                    <span className="text-6xl animate-bounce inline-block mb-3">🎉</span>
+                    <h2 className="text-lg md:text-xl font-bold text-emerald-400 mb-2 pixel-font">TEBRİKLER!</h2>
+                    <p className="text-sm text-slate-300 mb-4">Botley hedeflenen konuma güvenle ulaştı ve tatile başladı!</p>
+                    <div className="bg-slate-950 p-4 rounded-xl border-2 border-slate-700 mb-5 flex flex-col gap-2">
+                      <div className="text-xs text-slate-400">Tamamlanan Rota:</div>
+                      <div className="text-lg font-bold text-yellow-400">{currentLevel.target.name} ({currentLevel.target.icon})</div>
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <button onClick={() => { playRetroSound('click'); nextLevel(); }} className="w-full py-3 bg-emerald-500 hover:bg-emerald-400 text-emerald-950 font-bold rounded-xl border-b-4 border-emerald-700 active:border-b-0 transition-all pixel-font text-xs">
+                        {currentLevelIdx < LEVELS.length - 1 ? "SONRAKİ SEVİYE ▶" : "BAŞTAN OYNA 🔄"}
+                      </button>
+                      <button onClick={resetLevel} className="w-full py-2 bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold rounded-xl">
+                        Tekrar Oyna
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {showFailModal && (
+                <div className="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                  <div className="bg-slate-800 border-4 border-red-500 rounded-2xl max-w-md w-full p-6 text-center text-slate-200 shadow-2xl">
+                    <span className="text-6xl inline-block mb-3">💥</span>
+                    <h2 className="text-lg md:text-xl font-bold text-red-500 mb-2 pixel-font">OLAMAZ!</h2>
+                    <p className="text-xs md:text-sm text-slate-300 mb-5">{failReason}</p>
+                    <button onClick={resetLevel} className="w-full py-3 bg-red-600 hover:bg-red-500 text-white font-bold rounded-xl border-b-4 border-red-800 active:border-b-0 transition-all pixel-font text-xs">
+                      🔄 TEKRAR DENE
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
